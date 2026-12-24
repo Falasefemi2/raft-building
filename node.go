@@ -1,6 +1,15 @@
 package main
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+	"sync"
+)
+
+// novotes means has not voted in this term
+const noVote = 0
+
+var ErrInvalidID = errors.New("node ID must be positive")
 
 type NodeState int
 
@@ -10,43 +19,51 @@ const (
 	Leader
 )
 
-type Node struct {
-	ID            int
-	State         NodeState
-	CurrentTerm   int
-	VotedFor      int
-	VotesReceived int
-}
-
-func NewNode(id int) *Node {
-	return &Node{
-		ID:            id,
-		State:         Follower,
-		CurrentTerm:   0,
-		VotedFor:      -1,
-		VotesReceived: 0,
-	}
-}
-
-func (n *Node) String() string {
-	return fmt.Sprintf(
-		"ID: %d | State: %d | CurrentTerm: %d | VotedFor: %d | VotesReceived: %d",
-		n.ID,
-		n.State,
-		n.CurrentTerm,
-		n.VotedFor,
-		n.VotesReceived,
-	)
-}
-
-func (n NodeState) String() string {
-	switch n {
+func (s NodeState) String() string {
+	switch s {
 	case Follower:
 		return "Follower"
 	case Candidate:
 		return "Candidate"
 	case Leader:
 		return "Leader"
+	default:
+		return fmt.Sprintf("NodeState(%d)", int(s))
 	}
-	return "Unknown"
+}
+
+type LogEntry struct {
+	Term    int
+	Command string
+}
+
+type Node struct {
+	mu          sync.Mutex
+	id          int
+	currentTerm int
+	votedFor    int
+	log         []LogEntry
+	state       NodeState
+	commitIndex int
+	lastApplied int
+}
+
+func NewNode(id int) (*Node, error) {
+	if id <= 0 {
+		return nil, fmt.Errorf("new node %d: %w", id, ErrInvalidID)
+	}
+	return &Node{
+		id:       id,
+		votedFor: noVote,
+		log:      []LogEntry{{Term: 0}},
+		state:    Follower,
+	}, nil
+}
+
+func (n *Node) lastLogIndex() int {
+	return len(n.log) - 1
+}
+
+func (n *Node) lastLogTerm() int {
+	return n.log[n.lastLogIndex()].Term
 }
