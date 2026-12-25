@@ -46,6 +46,7 @@ type Node struct {
 	state       NodeState
 	commitIndex int
 	lastApplied int
+	resetCh     chan struct{}
 }
 
 func NewNode(id int) (*Node, error) {

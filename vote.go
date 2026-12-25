@@ -1,7 +1,7 @@
 package main
 
 type RequestVoteArgs struct {
-	Term         int // canoddate's election term
+	Term         int // candidate's election term
 	CandidateID  int
 	LastLogIndex int
 	LastLogTerm  int // term of the candidate's last entry
@@ -12,20 +12,19 @@ type RequestVoteReply struct {
 	VoteGranted bool
 }
 
+// requestVote handles a RequestVote RPC on the receiver.
 func (n *Node) requestVote(args RequestVoteArgs) RequestVoteReply {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 
-	// a stale candidate gets our term back so it can step down
+	// A stale candidate gets our term back so it can step down.
 	if args.Term < n.currentTerm {
 		return RequestVoteReply{Term: n.currentTerm}
 	}
 
-	// a newer term always win, even if we end up refusing the vote
+	// A newer term always wins, even if we end up refusing the vote.
 	if args.Term > n.currentTerm {
-		n.currentTerm = args.Term
-		n.state = Follower
-		n.votedFor = noVote
+		n.becomeFollower(args.Term)
 	}
 
 	canVote := n.votedFor == noVote || n.votedFor == args.CandidateID
@@ -33,13 +32,13 @@ func (n *Node) requestVote(args RequestVoteArgs) RequestVoteReply {
 		return RequestVoteReply{Term: n.currentTerm}
 	}
 
-	// TODO(persistenc): term and vote must be durable before we reply
+	// TODO(persistence): term and vote must be durable before we reply.
 	n.votedFor = args.CandidateID
+	n.resetElectionTimer()
 
 	return RequestVoteReply{Term: n.currentTerm, VoteGranted: true}
 }
 
-// this is to report wheather a log ending at (lastIndex,lastTerm) is at least up to date as ours
 func (n *Node) isUpToDate(lastIndex, lastTerm int) bool {
 	if lastTerm != n.lastLogTerm() {
 		return lastTerm > n.lastLogTerm()
