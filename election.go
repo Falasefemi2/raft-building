@@ -12,8 +12,10 @@ const (
 	maxElectionTimeout = 3000 * time.Millisecond
 )
 
+// Transport delivers RPCs to peers.
 type Transport interface {
 	RequestVote(ctx context.Context, peer int, args RequestVoteArgs) (RequestVoteReply, error)
+	AppendEntries(ctx context.Context, peer int, args AppendEntriesArgs) (AppendEntriesReply, error)
 }
 
 func randomElectionTimeout() time.Duration {
@@ -27,10 +29,25 @@ func (n *Node) Run(ctx context.Context, peers []int, t Transport) {
 	timer := time.NewTimer(randomElectionTimeout())
 	defer timer.Stop()
 
+	heartbeat := time.NewTicker(heartbeatInterval)
+	defer heartbeat.Stop()
+
+	// track makes Run wait for in-flight RPCs before returning.
+	track := func(done <-chan struct{}) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-done
+		}()
+	}
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-heartbeat.C:
+			track(n.sendHeartbeats(ctx, peers, t))
+			continue // a heartbeat tick must not reset the election timer
 		case <-n.resetCh:
 		case <-timer.C:
 			n.mu.Lock()
@@ -38,12 +55,7 @@ func (n *Node) Run(ctx context.Context, peers []int, t Transport) {
 			n.mu.Unlock()
 
 			if !isLeader {
-				done := n.startElection(ctx, peers, t)
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
-					<-done
-				}()
+				track(n.startElection(ctx, peers, t))
 			}
 		}
 		timer.Reset(randomElectionTimeout())
@@ -52,12 +64,13 @@ func (n *Node) Run(ctx context.Context, peers []int, t Transport) {
 
 func (n *Node) startElection(ctx context.Context, peers []int, t Transport) <-chan struct{} {
 	majority := (len(peers)+1)/2 + 1
-	votes := 1
+	votes := 1 // our own; guarded by n.mu
 
 	n.mu.Lock()
 	n.currentTerm++
 	n.state = Candidate
 	n.votedFor = n.id
+	// TODO(persistence): save term and vote before sending requests.
 	args := RequestVoteArgs{
 		Term:         n.currentTerm,
 		CandidateID:  n.id,
