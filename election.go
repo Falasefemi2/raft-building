@@ -12,7 +12,6 @@ const (
 	maxElectionTimeout = 3000 * time.Millisecond
 )
 
-// Transport delivers RPCs to peers.
 type Transport interface {
 	RequestVote(ctx context.Context, peer int, args RequestVoteArgs) (RequestVoteReply, error)
 	AppendEntries(ctx context.Context, peer int, args AppendEntriesArgs) (AppendEntriesReply, error)
@@ -32,7 +31,6 @@ func (n *Node) Run(ctx context.Context, peers []int, t Transport) {
 	heartbeat := time.NewTicker(heartbeatInterval)
 	defer heartbeat.Stop()
 
-	// track makes Run wait for in-flight RPCs before returning.
 	track := func(done <-chan struct{}) {
 		wg.Add(1)
 		go func() {
@@ -46,7 +44,7 @@ func (n *Node) Run(ctx context.Context, peers []int, t Transport) {
 		case <-ctx.Done():
 			return
 		case <-heartbeat.C:
-			track(n.sendHeartbeats(ctx, peers, t))
+			track(n.replicate(ctx, peers, t))
 			continue // a heartbeat tick must not reset the election timer
 		case <-n.resetCh:
 		case <-timer.C:
@@ -78,7 +76,7 @@ func (n *Node) startElection(ctx context.Context, peers []int, t Transport) <-ch
 		LastLogTerm:  n.lastLogTerm(),
 	}
 	if votes >= majority { // single-node cluster
-		n.state = Leader
+		n.becomeLeader(peers)
 	}
 	n.mu.Unlock()
 
@@ -111,7 +109,7 @@ func (n *Node) startElection(ctx context.Context, peers []int, t Transport) <-ch
 			}
 			votes++
 			if votes >= majority {
-				n.state = Leader
+				n.becomeLeader(peers)
 			}
 		}()
 	}
@@ -123,6 +121,15 @@ func (n *Node) startElection(ctx context.Context, peers []int, t Transport) <-ch
 		close(done)
 	}()
 	return done
+}
+
+func (n *Node) becomeLeader(peers []int) {
+	n.state = Leader
+	n.nextIndex = make(map[int]int, len(peers))
+	n.matchIndex = make(map[int]int, len(peers))
+	for _, peer := range peers {
+		n.nextIndex[peer] = n.lastLogIndex() + 1
+	}
 }
 
 func (n *Node) becomeFollower(term int) {
