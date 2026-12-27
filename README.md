@@ -100,4 +100,3 @@ The race detector needs cgo and a C compiler, which on Windows usually means ins
 - No PreVote, so a node rejoining after a partition can force an unnecessary election.
 - A leader cut off from the majority keeps believing it is leader until it hears a higher term.
 - On Windows, the directory is not synced after a save, so power-loss durability is weaker.
-- No dedicated tests yet for replacing a conflicting entry across a full cluster restart, or for concurrent submissions.
