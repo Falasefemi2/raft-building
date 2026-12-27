@@ -22,9 +22,6 @@ func randomElectionTimeout() time.Duration {
 	return minElectionTimeout + rand.N(maxElectionTimeout-minElectionTimeout+1)
 }
 
-// Run drives the node until ctx is cancelled: it starts an election when the
-// timer expires and sends heartbeats while leader.
-// peers holds the other node IDs, excluding our own.
 func (n *Node) Run(ctx context.Context, peers []int, t Transport) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
@@ -51,6 +48,9 @@ func (n *Node) Run(ctx context.Context, peers []int, t Transport) {
 		case <-heartbeat.C:
 			track(n.replicate(ctx, peers, t))
 			continue // a heartbeat tick must not reset the election timer
+		case <-n.replicateCh:
+			track(n.replicate(ctx, peers, t))
+			continue
 		case <-n.resetCh:
 		case <-timer.C:
 			n.mu.Lock()
@@ -65,8 +65,6 @@ func (n *Node) Run(ctx context.Context, peers []int, t Transport) {
 	}
 }
 
-// startElection runs one election without blocking. The returned channel is
-// closed once every peer has replied or failed.
 func (n *Node) startElection(ctx context.Context, peers []int, t Transport) <-chan struct{} {
 	majority := (len(peers)+1)/2 + 1
 	votes := 1 // our own; guarded by n.mu
@@ -83,7 +81,7 @@ func (n *Node) startElection(ctx context.Context, peers []int, t Transport) <-ch
 		LastLogTerm:  n.lastLogTerm(),
 	}
 	if votes >= majority { // single-node cluster
-		n.becomeLeader(peers)
+		n.winElection(peers)
 	}
 	n.mu.Unlock()
 
@@ -116,7 +114,7 @@ func (n *Node) startElection(ctx context.Context, peers []int, t Transport) <-ch
 			}
 			votes++
 			if votes >= majority {
-				n.becomeLeader(peers)
+				n.winElection(peers)
 			}
 		}()
 	}
@@ -130,8 +128,11 @@ func (n *Node) startElection(ctx context.Context, peers []int, t Transport) <-ch
 	return done
 }
 
-// becomeLeader optimistically assumes every peer is up to date; rejections walk
-// nextIndex back. Caller must hold n.mu.
+func (n *Node) winElection(peers []int) {
+	n.becomeLeader(peers)
+	n.appendAsLeader("")
+}
+
 func (n *Node) becomeLeader(peers []int) {
 	n.state = Leader
 	n.nextIndex = make(map[int]int, len(peers))
@@ -142,17 +143,17 @@ func (n *Node) becomeLeader(peers []int) {
 	}
 }
 
-// becomeFollower steps down, adopting term if it is newer. The vote is only
-// cleared on a new term. Caller must hold n.mu.
 func (n *Node) becomeFollower(term int) {
 	if term > n.currentTerm {
 		n.currentTerm = term
 		n.votedFor = noVote
 	}
-	n.state = Follower
+	if n.state != Follower {
+		n.state = Follower
+		n.notify()
+	}
 }
 
-// resetElectionTimer never blocks, so it is safe to call while holding n.mu.
 func (n *Node) resetElectionTimer() {
 	select {
 	case n.resetCh <- struct{}{}:

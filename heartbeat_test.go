@@ -219,4 +219,10 @@ func TestClusterKeepsStableLeader(t *testing.T) {
 			gotCount,
 		)
 	}
+
+	writeCtx, writeCancel := context.WithTimeout(ctx, 2*time.Second)
+	defer writeCancel()
+	if err := nodes[id].SubmitAndWait(writeCtx, "SET name Femi"); err != nil {
+		t.Fatalf("SubmitAndWait: %v", err)
+	}
 }

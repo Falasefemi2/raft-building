@@ -46,6 +46,8 @@ type Node struct {
 	commitIndex int
 	lastApplied int
 	kv          map[string]string
+	changed     chan struct{}
+	replicateCh chan struct{}
 	nextIndex   map[int]int // next entry to send to each peer
 	matchIndex  map[int]int // highest entry known to be on each peer
 	resetCh     chan struct{}
