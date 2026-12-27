@@ -65,6 +65,7 @@ func (n *Node) appendEntries(args AppendEntriesArgs) AppendEntriesReply {
 
 	lastNew := args.PrevLogIndex + len(args.Entries)
 	n.commitIndex = max(n.commitIndex, min(args.LeaderCommit, lastNew))
+	n.applyCommitted()
 
 	return AppendEntriesReply{Term: n.currentTerm, Success: true}
 }
@@ -140,6 +141,7 @@ func (n *Node) handleAppendReply(
 		n.becomeFollower(reply.Term)
 		return false
 	}
+	// Ignore replies to requests from an earlier leadership.
 	if n.state != Leader || n.currentTerm != args.Term {
 		return false
 	}
@@ -147,6 +149,7 @@ func (n *Node) handleAppendReply(
 	if reply.Success {
 		n.matchIndex[peer] = max(n.matchIndex[peer], args.PrevLogIndex+len(args.Entries))
 		n.nextIndex[peer] = n.matchIndex[peer] + 1
+		n.advanceCommitIndex()
 		return false
 	}
 

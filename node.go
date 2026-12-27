@@ -37,22 +37,18 @@ type LogEntry struct {
 }
 
 type Node struct {
-	mu sync.Mutex
-	id int
-
+	mu          sync.Mutex
+	id          int
 	currentTerm int
 	votedFor    int
 	log         []LogEntry // log[0] is a sentinel; real entries start at 1.
-
 	state       NodeState
 	commitIndex int
 	lastApplied int
-
-	nextIndex  map[int]int // next entry to send to each peer
-	matchIndex map[int]int // highest entry known to be on each peer
-
-	// resetCh tells the election loop to restart its timer.
-	resetCh chan struct{}
+	kv          map[string]string
+	nextIndex   map[int]int // next entry to send to each peer
+	matchIndex  map[int]int // highest entry known to be on each peer
+	resetCh     chan struct{}
 }
 
 func NewNode(id int) (*Node, error) {
@@ -65,6 +61,7 @@ func NewNode(id int) (*Node, error) {
 		votedFor: noVote,
 		log:      []LogEntry{{Term: 0}},
 		state:    Follower,
+		kv:       make(map[string]string),
 		resetCh:  make(chan struct{}, 1),
 	}, nil
 }
