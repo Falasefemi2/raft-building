@@ -110,7 +110,10 @@ func TestAppendEntries(t *testing.T) {
 			n.state = Candidate
 			n.log = append(n.log, LogEntry{Term: 1}, LogEntry{Term: 2}, LogEntry{Term: 2})
 
-			reply := n.appendEntries(tt.args)
+			reply, err := n.appendEntries(tt.args)
+			if err != nil {
+				t.Fatal(err)
+			}
 
 			var terms []int
 			for _, e := range n.log {
@@ -140,7 +143,7 @@ func (m memTransport) RequestVote(
 	peer int,
 	args RequestVoteArgs,
 ) (RequestVoteReply, error) {
-	return m[peer].requestVote(args), nil
+	return m[peer].requestVote(args)
 }
 
 func (m memTransport) AppendEntries(
@@ -148,7 +151,7 @@ func (m memTransport) AppendEntries(
 	peer int,
 	args AppendEntriesArgs,
 ) (AppendEntriesReply, error) {
-	return m[peer].appendEntries(args), nil
+	return m[peer].appendEntries(args)
 }
 
 func leaderOf(nodes memTransport) (id, term, count int) {

@@ -25,10 +25,21 @@ type AppendEntriesReply struct {
 	ConflictIndex int
 }
 
-func (n *Node) appendEntries(args AppendEntriesArgs) AppendEntriesReply {
+func (n *Node) appendEntries(args AppendEntriesArgs) (AppendEntriesReply, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 
+	if n.storageErr != nil {
+		return AppendEntriesReply{}, n.storageErr
+	}
+	reply := n.acceptEntries(args)
+	if err := n.persist(); err != nil {
+		return AppendEntriesReply{}, err
+	}
+	return reply, nil
+}
+
+func (n *Node) acceptEntries(args AppendEntriesArgs) AppendEntriesReply {
 	if args.Term < n.currentTerm {
 		return AppendEntriesReply{Term: n.currentTerm}
 	}
@@ -59,9 +70,9 @@ func (n *Node) appendEntries(args AppendEntriesArgs) AppendEntriesReply {
 			n.log = n.log[:index]
 		}
 		n.log = append(n.log, args.Entries[i:]...)
+		n.dirty = true
 		break
 	}
-	// TODO(persistence): the log must be durable before we reply.
 
 	lastNew := args.PrevLogIndex + len(args.Entries)
 	n.commitIndex = max(n.commitIndex, min(args.LeaderCommit, lastNew))
@@ -139,9 +150,9 @@ func (n *Node) handleAppendReply(
 
 	if reply.Term > n.currentTerm {
 		n.becomeFollower(reply.Term)
+		_ = n.persist() // a failure is recorded in storageErr
 		return false
 	}
-	// Ignore replies to requests from an earlier leadership.
 	if n.state != Leader || n.currentTerm != args.Term {
 		return false
 	}

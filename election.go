@@ -12,7 +12,6 @@ const (
 	maxElectionTimeout = 3000 * time.Millisecond
 )
 
-// Transport delivers RPCs to peers.
 type Transport interface {
 	RequestVote(ctx context.Context, peer int, args RequestVoteArgs) (RequestVoteReply, error)
 	AppendEntries(ctx context.Context, peer int, args AppendEntriesArgs) (AppendEntriesReply, error)
@@ -32,7 +31,6 @@ func (n *Node) Run(ctx context.Context, peers []int, t Transport) {
 	heartbeat := time.NewTicker(heartbeatInterval)
 	defer heartbeat.Stop()
 
-	// track makes Run wait for in-flight RPCs before returning.
 	track := func(done <-chan struct{}) {
 		wg.Add(1)
 		go func() {
@@ -70,10 +68,22 @@ func (n *Node) startElection(ctx context.Context, peers []int, t Transport) <-ch
 	votes := 1 // our own; guarded by n.mu
 
 	n.mu.Lock()
+	if n.storageErr != nil {
+		n.mu.Unlock()
+		done := make(chan struct{})
+		close(done)
+		return done
+	}
 	n.currentTerm++
 	n.state = Candidate
 	n.votedFor = n.id
-	// TODO(persistence): save term and vote before sending requests.
+	n.dirty = true
+	if err := n.persist(); err != nil {
+		n.mu.Unlock()
+		done := make(chan struct{})
+		close(done)
+		return done
+	}
 	args := RequestVoteArgs{
 		Term:         n.currentTerm,
 		CandidateID:  n.id,
@@ -103,9 +113,9 @@ func (n *Node) startElection(ctx context.Context, peers []int, t Transport) <-ch
 
 			if reply.Term > n.currentTerm {
 				n.becomeFollower(reply.Term)
+				_ = n.persist() // a failure is recorded in storageErr
 				return
 			}
-			// Drop replies from an election that is over.
 			if n.state != Candidate || n.currentTerm != args.Term {
 				return
 			}
@@ -130,7 +140,7 @@ func (n *Node) startElection(ctx context.Context, peers []int, t Transport) <-ch
 
 func (n *Node) winElection(peers []int) {
 	n.becomeLeader(peers)
-	n.appendAsLeader("")
+	_, _ = n.appendAsLeader("") // a failure halts the node
 }
 
 func (n *Node) becomeLeader(peers []int) {
@@ -147,6 +157,7 @@ func (n *Node) becomeFollower(term int) {
 	if term > n.currentTerm {
 		n.currentTerm = term
 		n.votedFor = noVote
+		n.dirty = true
 	}
 	if n.state != Follower {
 		n.state = Follower

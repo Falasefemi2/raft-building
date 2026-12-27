@@ -37,6 +37,9 @@ type LogEntry struct {
 }
 
 type Node struct {
+	storage     Storage
+	dirty       bool
+	storageErr  error
 	mu          sync.Mutex
 	id          int
 	currentTerm int
@@ -59,12 +62,14 @@ func NewNode(id int) (*Node, error) {
 	}
 
 	return &Node{
-		id:       id,
-		votedFor: noVote,
-		log:      []LogEntry{{Term: 0}},
-		state:    Follower,
-		kv:       make(map[string]string),
-		resetCh:  make(chan struct{}, 1),
+		changed:     make(chan struct{}),
+		replicateCh: make(chan struct{}, 1),
+		id:          id,
+		votedFor:    noVote,
+		log:         []LogEntry{{Term: 0}},
+		state:       Follower,
+		kv:          make(map[string]string),
+		resetCh:     make(chan struct{}, 1),
 	}, nil
 }
 

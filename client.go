@@ -18,10 +18,16 @@ func (n *Node) Submit(command string) (index, term int, err error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 
+	if n.storageErr != nil {
+		return 0, 0, n.storageErr
+	}
 	if n.state != Leader {
 		return 0, 0, ErrNotLeader
 	}
-	index = n.appendAsLeader(command)
+	index, err = n.appendAsLeader(command)
+	if err != nil {
+		return 0, 0, err
+	}
 	return index, n.currentTerm, nil
 }
 
@@ -35,7 +41,7 @@ func (n *Node) SubmitAndWait(ctx context.Context, command string) error {
 		n.mu.Lock()
 		committed := n.commitIndex >= index && n.log[index].Term == term
 		lost := n.state != Leader || n.currentTerm != term
-		changed := n.changed // taken under the same lock, so no wakeup is missed
+		changed := n.changed
 		n.mu.Unlock()
 
 		switch {
@@ -48,26 +54,29 @@ func (n *Node) SubmitAndWait(ctx context.Context, command string) error {
 		select {
 		case <-changed:
 		case <-ctx.Done():
-			return ctx.Err() // outcome unknown here too
+			return ctx.Err()
 		}
 	}
 }
 
-func (n *Node) appendAsLeader(command string) (index int) {
+func (n *Node) appendAsLeader(command string) (index int, err error) {
 	n.log = append(n.log, LogEntry{Term: n.currentTerm, Command: command})
-	// TODO(persistence): save the log first, and undo the append if that fails.
+	n.dirty = true
+	if err := n.persist(); err != nil {
+		n.log = n.log[:len(n.log)-1]
+		return 0, err
+	}
 
 	index = n.lastLogIndex()
-	n.advanceCommitIndex() // a single-node cluster commits immediately
+	n.advanceCommitIndex()
 
 	select {
 	case n.replicateCh <- struct{}{}:
-	default: // a round is already pending
+	default:
 	}
-	return index
+	return index, nil
 }
 
-// notify wakes everything waiting on a state change. Caller must hold n.mu.
 func (n *Node) notify() {
 	close(n.changed)
 	n.changed = make(chan struct{})

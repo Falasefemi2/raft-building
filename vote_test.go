@@ -113,7 +113,10 @@ func TestRequestVote(t *testing.T) {
 			n.votedFor = tt.votedFor
 			n.log = append(n.log, LogEntry{Term: 1}, LogEntry{Term: 2}, LogEntry{Term: 3})
 
-			reply := n.requestVote(tt.args)
+			reply, err := n.requestVote(tt.args)
+			if err != nil {
+				t.Fatal(err)
+			}
 
 			if reply.VoteGranted != tt.wantGranted {
 				t.Errorf("VoteGranted = %v, want %v", reply.VoteGranted, tt.wantGranted)
@@ -143,7 +146,9 @@ func TestRequestVoteConcurrentCandidates(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if n.requestVote(RequestVoteArgs{Term: 1, CandidateID: id}).VoteGranted {
+			if reply, _ := n.requestVote(
+				RequestVoteArgs{Term: 1, CandidateID: id},
+			); reply.VoteGranted {
 				granted.Add(1)
 			}
 		}()

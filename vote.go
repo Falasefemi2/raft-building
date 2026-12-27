@@ -12,17 +12,25 @@ type RequestVoteReply struct {
 	VoteGranted bool
 }
 
-// requestVote handles a RequestVote RPC on the receiver.
-func (n *Node) requestVote(args RequestVoteArgs) RequestVoteReply {
+func (n *Node) requestVote(args RequestVoteArgs) (RequestVoteReply, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 
-	// A stale candidate gets our term back so it can step down.
+	if n.storageErr != nil {
+		return RequestVoteReply{}, n.storageErr
+	}
+	reply := n.decideVote(args)
+	if err := n.persist(); err != nil {
+		return RequestVoteReply{}, err
+	}
+	return reply, nil
+}
+
+func (n *Node) decideVote(args RequestVoteArgs) RequestVoteReply {
 	if args.Term < n.currentTerm {
 		return RequestVoteReply{Term: n.currentTerm}
 	}
 
-	// A newer term always wins, even if we end up refusing the vote.
 	if args.Term > n.currentTerm {
 		n.becomeFollower(args.Term)
 	}
@@ -32,8 +40,10 @@ func (n *Node) requestVote(args RequestVoteArgs) RequestVoteReply {
 		return RequestVoteReply{Term: n.currentTerm}
 	}
 
-	// TODO(persistence): term and vote must be durable before we reply.
-	n.votedFor = args.CandidateID
+	if n.votedFor != args.CandidateID {
+		n.votedFor = args.CandidateID
+		n.dirty = true
+	}
 	n.resetElectionTimer()
 
 	return RequestVoteReply{Term: n.currentTerm, VoteGranted: true}
