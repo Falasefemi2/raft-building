@@ -93,7 +93,7 @@ The race detector needs cgo and a C compiler, which on Windows usually means ins
 - No snapshots or log compaction: the log grows forever.
 - No membership changes.
 - Every save rewrites the whole log, and `fsync` runs under the node lock.
-- Replication batches are unbounded, so a follower that is far behind may never fit one inside the 300 ms timeout.
+- Replication batches are capped by entry count, not size, so very large commands could still exceed the 300 ms timeout.
 - No authentication or TLS. Run it on a trusted network only.
 - No client deduplication. After a timeout, the outcome of a write is unknown.
 - No read API, so there are no linearizable reads.

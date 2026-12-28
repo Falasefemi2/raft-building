@@ -1,5 +1,9 @@
 package main
 
+import "errors"
+
+var ErrBadRequest = errors.New("raft: malformed request")
+
 type RequestVoteArgs struct {
 	Term         int // candidate's election term
 	CandidateID  int
@@ -13,6 +17,10 @@ type RequestVoteReply struct {
 }
 
 func (n *Node) requestVote(args RequestVoteArgs) (RequestVoteReply, error) {
+	if args.CandidateID <= 0 {
+		return RequestVoteReply{}, ErrBadRequest
+	}
+
 	n.mu.Lock()
 	defer n.mu.Unlock()
 

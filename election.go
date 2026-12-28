@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"log"
 	"math/rand/v2"
 	"sync"
 	"time"
@@ -22,6 +23,12 @@ func randomElectionTimeout() time.Duration {
 }
 
 func (n *Node) Run(ctx context.Context, peers []int, t Transport) {
+	defer func() {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		n.becomeFollower(n.currentTerm)
+	}()
+
 	var wg sync.WaitGroup
 	defer wg.Wait()
 
@@ -158,6 +165,9 @@ func (n *Node) becomeFollower(term int) {
 		n.currentTerm = term
 		n.votedFor = noVote
 		n.dirty = true
+	}
+	if n.state == Leader {
+		log.Printf("raft: node %d: stepping down in term %d", n.id, n.currentTerm)
 	}
 	if n.state != Follower {
 		n.state = Follower

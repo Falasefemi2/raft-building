@@ -2,13 +2,18 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"sync"
 	"time"
 )
 
-const heartbeatInterval = 300 * time.Millisecond
+const (
+	heartbeatInterval = 300 * time.Millisecond
+	maxBatchEntries   = 64
+)
 
 type AppendEntriesArgs struct {
 	Term         int
@@ -26,6 +31,10 @@ type AppendEntriesReply struct {
 }
 
 func (n *Node) appendEntries(args AppendEntriesArgs) (AppendEntriesReply, error) {
+	if args.PrevLogIndex < 0 {
+		return AppendEntriesReply{}, ErrBadRequest
+	}
+
 	n.mu.Lock()
 	defer n.mu.Unlock()
 
@@ -135,7 +144,7 @@ func (n *Node) appendArgsFor(peer int) (args AppendEntriesArgs, ok bool) {
 		PrevLogIndex: next - 1,
 		PrevLogTerm:  n.log[next-1].Term,
 		// Copy: the request is read after we release the lock.
-		Entries:      slices.Clone(n.log[next:]),
+		Entries:      slices.Clone(n.log[next:min(len(n.log), next+maxBatchEntries)]),
 		LeaderCommit: n.commitIndex,
 	}, true
 }
@@ -161,10 +170,28 @@ func (n *Node) handleAppendReply(
 		n.matchIndex[peer] = max(n.matchIndex[peer], args.PrevLogIndex+len(args.Entries))
 		n.nextIndex[peer] = n.matchIndex[peer] + 1
 		n.advanceCommitIndex()
-		return false
+		return n.nextIndex[peer] <= n.lastLogIndex()
 	}
 
 	next := max(n.matchIndex[peer]+1, min(reply.ConflictIndex, args.PrevLogIndex))
 	n.nextIndex[peer] = next
 	return next <= args.PrevLogIndex
+}
+
+func (n *Node) notePeer(ctx context.Context, peer int, err error) {
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return // we are shutting down
+	}
+
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	switch down := err != nil; {
+	case down && !n.unreachable[peer]:
+		log.Printf("raft: node %d: peer %d unreachable: %v", n.id, peer, err)
+		n.unreachable[peer] = true
+	case !down && n.unreachable[peer]:
+		log.Printf("raft: node %d: peer %d reachable again", n.id, peer)
+		delete(n.unreachable, peer)
+	}
 }

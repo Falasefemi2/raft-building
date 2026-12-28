@@ -50,6 +50,7 @@ type Node struct {
 	lastApplied int
 	kv          map[string]string
 	changed     chan struct{}
+	unreachable map[int]bool
 	replicateCh chan struct{}
 	nextIndex   map[int]int // next entry to send to each peer
 	matchIndex  map[int]int // highest entry known to be on each peer
@@ -62,6 +63,7 @@ func NewNode(id int) (*Node, error) {
 	}
 
 	return &Node{
+		unreachable: map[int]bool{},
 		changed:     make(chan struct{}),
 		replicateCh: make(chan struct{}, 1),
 		id:          id,
