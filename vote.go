@@ -59,8 +59,12 @@ func (n *Node) decideVote(args RequestVoteArgs) RequestVoteReply {
 }
 
 func (n *Node) isUpToDate(lastIndex, lastTerm int) bool {
-	if lastTerm != n.lastLogTerm() {
-		return lastTerm > n.lastLogTerm()
+	myLastTerm := n.lastLogTerm()
+	myLastIndex := n.lastLogIndex()
+
+	if lastTerm != myLastTerm {
+		return lastTerm > myLastTerm
 	}
-	return lastIndex >= n.lastLogIndex()
+
+	return lastIndex >= myLastIndex
 }
