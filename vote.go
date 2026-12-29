@@ -17,7 +17,8 @@ type RequestVoteReply struct {
 }
 
 func (n *Node) requestVote(args RequestVoteArgs) (RequestVoteReply, error) {
-	if args.CandidateID <= 0 {
+	if args.CandidateID <= 0 || args.Term < 0 || args.LastLogIndex < 0 || args.LastLogTerm < 0 ||
+		args.LastLogTerm > args.Term {
 		return RequestVoteReply{}, ErrBadRequest
 	}
 
