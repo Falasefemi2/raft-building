@@ -71,7 +71,8 @@ func (n *Node) Run(ctx context.Context, peers []int, t Transport) {
 }
 
 func (n *Node) startElection(ctx context.Context, peers []int, t Transport) <-chan struct{} {
-	majority := (len(peers)+1)/2 + 1
+	totalNodes := len(peers) + 1
+	majority := totalNodes/2 + 1
 	votes := 1 // our own; guarded by n.mu
 
 	n.mu.Lock()

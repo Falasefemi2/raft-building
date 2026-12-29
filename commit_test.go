@@ -20,6 +20,8 @@ func TestAdvanceCommitIndex(t *testing.T) {
 		{"old term on majority", map[int]int{2: 2, 3: 2}, 0, 0},
 		{"5 nodes, two copies", map[int]int{2: 4, 3: 0, 4: 0, 5: 0}, 0, 0},
 		{"5 nodes, three copies", map[int]int{2: 4, 3: 3, 4: 0, 5: 0}, 0, 3},
+		{"4 nodes, two copies", map[int]int{2: 4, 3: 0, 4: 0}, 0, 0},
+		{"4 nodes, three copies", map[int]int{2: 4, 3: 3, 4: 0}, 0, 3},
 		{"never moves back", map[int]int{2: 3, 3: 0}, 4, 4},
 	}
 

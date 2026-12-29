@@ -37,6 +37,18 @@ func TestStartElection(t *testing.T) {
 			Candidate,
 			1,
 		},
+		{
+			"4 nodes, one grant",
+			map[int]RequestVoteReply{2: grant, 3: deny, 4: down},
+			Candidate,
+			1,
+		},
+		{
+			"4 nodes, two grants",
+			map[int]RequestVoteReply{2: grant, 3: grant, 4: down},
+			Leader,
+			1,
+		},
 		{"single node", nil, Leader, 1},
 	}
 
